@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useResumeStore } from "@/store/useResumeStore";
+import { aiFetch } from "@/store/useSessionStore";
 import {
   calculateCompletion,
   createId,
@@ -195,7 +196,7 @@ export function ChatPanel({
     };
 
     try {
-      const res = await fetch("/api/chat", {
+      const res = await aiFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

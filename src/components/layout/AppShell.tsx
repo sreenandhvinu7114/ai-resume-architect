@@ -4,10 +4,15 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Briefcase,
+  Compass,
   FileText,
   FolderKanban,
+  GitBranch,
   LayoutTemplate,
+  Loader2,
   MessageSquare,
+  Mic,
   Moon,
   PenLine,
   ScanSearch,
@@ -18,17 +23,32 @@ import {
   X,
 } from "lucide-react";
 import { useResumeStore } from "@/store/useResumeStore";
+import { useSessionStore } from "@/store/useSessionStore";
+import { useJobStore } from "@/store/useJobStore";
 import { Button, Modal, cn } from "@/components/ui/primitives";
 import { SessionGuard } from "./SessionGuard";
 import { en } from "@/i18n/en";
 
 const NAV_ITEMS = [
-  { href: "/workspace", label: en.nav.workspace, icon: MessageSquare },
-  { href: "/editor", label: en.nav.editor, icon: PenLine },
-  { href: "/templates", label: en.nav.templates, icon: LayoutTemplate },
-  { href: "/ats", label: en.nav.ats, icon: ScanSearch },
-  { href: "/dashboard", label: en.nav.dashboard, icon: FolderKanban },
-  { href: "/settings", label: en.nav.settings, icon: Settings },
+  { href: "/dashboard", label: "Dashboard", icon: FolderKanban },
+  { href: "/workspace", label: "Studio", icon: MessageSquare },
+  { href: "/editor", label: "Editor", icon: PenLine },
+  { href: "/ats", label: "ATS", icon: ScanSearch },
+  { href: "/applications", label: "Jobs", icon: Briefcase },
+  { href: "/career", label: "Career", icon: Compass },
+  { href: "/interviews", label: "Interviews", icon: Mic },
+  { href: "/portfolio", label: "GitHub", icon: GitBranch },
+  { href: "/templates", label: "Templates", icon: LayoutTemplate },
+  { href: "/settings", label: "Privacy", icon: Settings },
+] as const;
+
+const MOBILE_PRIMARY_NAV = [
+  { href: "/workspace", label: "Studio", icon: MessageSquare },
+  { href: "/editor", label: "Editor", icon: PenLine },
+  { href: "/ats", label: "ATS", icon: ScanSearch },
+  { href: "/applications", label: "Jobs", icon: Briefcase },
+  { href: "/interviews", label: "Interview", icon: Mic },
+  { href: "/settings", label: "Privacy", icon: Settings },
 ] as const;
 
 export function ConsentModal({
@@ -41,11 +61,61 @@ export function ConsentModal({
   onDecline: () => void;
 }) {
   const [checked, setChecked] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const setServerConsent = useSessionStore((s) => s.setServerConsent);
+  const aiStatus = useResumeStore((s) => s.aiStatus);
+
+  const handleGrant = async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/consent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ageConfirmed: true,
+          acceptedTerms: true,
+          purposes: [
+            "chat",
+            "extract",
+            "ocr",
+            "ats",
+            "tailor",
+            "career",
+            "interview",
+            "cover_letter",
+            "github_analysis",
+          ],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.token) {
+        setErrorMsg(data?.error?.message || "Could not obtain server consent token.");
+        return;
+      }
+      setServerConsent({
+        token: data.token,
+        expiresAt: data.expiresAt,
+        provider: data.provider,
+      });
+      setChecked(false);
+      onAccept();
+    } catch {
+      setErrorMsg("Network error while verifying consent with the server.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <Modal open={open} onClose={onDecline} title={en.consent.title} maxWidth="max-w-xl">
       <div className="space-y-4 text-sm text-zinc-700 dark:text-zinc-300">
         <p>{en.consent.intro}</p>
+        <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/30 px-3.5 py-2.5 text-xs">
+          <strong>Configured provider:</strong> {aiStatus.provider || "gemini-developer"}
+          {aiStatus.model ? ` (${aiStatus.model})` : ""} · Consent is verified server-side via a short-lived signed session token (never stored in cookies or localStorage).
+        </div>
         <ul className="space-y-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 p-4 text-xs leading-relaxed">
           {en.consent.bullets.map((bullet, idx) => (
             <li key={idx} className="flex items-start gap-2.5">
@@ -67,18 +137,22 @@ export function ConsentModal({
           </span>
         </label>
 
+        {errorMsg && (
+          <p className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-800 dark:text-rose-200">
+            {errorMsg}
+          </p>
+        )}
+
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={onDecline}>
+          <Button variant="outline" onClick={onDecline} disabled={loading}>
             {en.consent.decline}
           </Button>
           <Button
             variant="primary"
-            disabled={!checked}
-            onClick={() => {
-              setChecked(false);
-              onAccept();
-            }}
+            disabled={!checked || loading}
+            onClick={() => void handleGrant()}
           >
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             {en.consent.accept}
           </Button>
         </div>
@@ -95,6 +169,8 @@ export function ClearDataDialog({
   onClose: () => void;
 }) {
   const clearAllData = useResumeStore((s) => s.clearAllData);
+  const resetSession = useSessionStore((s) => s.resetSession);
+  const clearAllApplications = useJobStore((s) => s.clearAllApplications);
   const pushToast = useResumeStore((s) => s.pushToast);
 
   return (
@@ -112,8 +188,10 @@ export function ClearDataDialog({
           variant="danger"
           onClick={() => {
             clearAllData();
+            resetSession();
+            clearAllApplications();
             onClose();
-            pushToast("All session data cleared. Started a fresh chat.", "info");
+            pushToast("All in-memory resumes, applications, consent tokens, and chats cleared.", "info");
           }}
         >
           <Trash2 className="h-4 w-4" />
@@ -143,20 +221,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SessionGuard />
 
       <header className="no-print sticky top-0 z-30 h-14 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white/85 dark:bg-zinc-950/85 backdrop-blur-md">
-        <div className="mx-auto flex h-full max-w-screen-2xl items-center justify-between gap-3 px-3 sm:px-5">
+        <div className="mx-auto flex h-full max-w-screen-2xl items-center justify-between gap-2 px-3 sm:px-5">
           <Link
             href="/"
-            className="flex items-center gap-2.5 font-semibold tracking-tight text-sm sm:text-base whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 font-semibold tracking-tight text-sm whitespace-nowrap shrink-0"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
               <FileText className="h-4 w-4" />
             </span>
-            <span className="hidden xs:inline">{en.app.name}</span>
+            <span className="hidden sm:inline">{en.app.name}</span>
+            <span className="hidden xl:inline text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+              2.0
+            </span>
           </Link>
 
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1 overflow-x-auto"
+            className="hidden lg:flex items-center gap-0.5 overflow-x-auto max-w-full"
           >
             {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active = pathname === href;
@@ -165,13 +246,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   key={href}
                   href={href}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap",
+                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap",
                     active
                       ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
                       : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 hover:text-zinc-900 dark:hover:text-zinc-100"
                   )}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-3.5 w-3.5" />
                   <span>{label}</span>
                 </Link>
               );
@@ -205,16 +286,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className={cn("flex-1", !isLanding && "pb-16 md:pb-0")}>{children}</main>
+      <main className={cn("flex-1", !isLanding && "pb-16 lg:pb-0")}>{children}</main>
 
-      {/* Compact mobile bottom navigation bar */}
       {!isLanding && (
         <nav
           aria-label="Mobile navigation"
-          className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md pb-safe"
+          className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md pb-safe"
         >
           <div className="grid grid-cols-6 gap-0.5 px-1 pt-1">
-            {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+            {MOBILE_PRIMARY_NAV.map(({ href, label, icon: Icon }) => {
               const active = pathname === href;
               return (
                 <Link
@@ -236,7 +316,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
       )}
 
-      {/* Toast stack */}
       {toasts.length > 0 && (
         <div
           aria-live="polite"

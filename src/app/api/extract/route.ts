@@ -1,4 +1,3 @@
-import { getAIProvider } from "@/lib/ai";
 import { EXTRACT_SYSTEM_PROMPT } from "@/lib/ai/prompts";
 import { AIProviderError } from "@/lib/ai/provider";
 import {
@@ -6,42 +5,29 @@ import {
   ExtractRequestSchema,
   MAX_REQUEST_BYTES,
 } from "@/lib/schemas/api";
+import { guardAIRequest } from "@/lib/security/api-guard";
 import { validateBase64Image } from "@/lib/security/file-validate";
-import { apiError, getClientIp, jsonNoStore } from "@/lib/security/headers";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { apiError, jsonNoStore } from "@/lib/security/headers";
 import {
+  detectPromptInjection,
+  detectSensitiveDocumentContent,
   looksLikeGovIdField,
   redactLikelyGovIds,
   safeFileName,
-  stripControlChars,
+  safeLog,
 } from "@/lib/security/sanitize";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 45;
 
 export async function POST(request: Request) {
-  const contentLength = Number(request.headers.get("content-length") ?? "0");
-  if (contentLength > MAX_REQUEST_BYTES) {
-    return apiError("PAYLOAD_TOO_LARGE", "Upload request exceeds the 3.8 MB limit.", 413);
-  }
-
-  const rl = checkRateLimit(`extract:${getClientIp(request)}`, 15, 60_000);
-  if (!rl.allowed) {
-    return apiError(
-      "RATE_LIMITED",
-      `Too many extraction requests. Please retry in ${rl.retryAfterSec}s.`,
-      429
-    );
-  }
-
-  const provider = getAIProvider();
-  if (!provider.isConfigured) {
-    return apiError(
-      "MISSING_KEY",
-      "AI provider API key is not configured on the server.",
-      503
-    );
-  }
+  const guard = await guardAIRequest(request, {
+    route: "extract",
+    maxRequests: 15,
+    windowMs: 60_000,
+  });
+  if (!guard.ok) return guard.response;
+  const { provider } = guard;
 
   let body: unknown;
   try {
@@ -68,9 +54,19 @@ export async function POST(request: Request) {
       if (!data.text || data.text.trim().length < 5) {
         return apiError("EMPTY_FILE", "No readable text was provided for extraction.", 400);
       }
-      const { text: safeDocText, redacted } = redactLikelyGovIds(
-        stripControlChars(data.text)
-      );
+
+      const sensitive = detectSensitiveDocumentContent(data.text);
+      if (sensitive.shouldBlockAutoSend) {
+        safeLog("warn", "identity_document_blocked", { route: "extract", status: 422 });
+        return apiError(
+          "SENSITIVE_DOCUMENT",
+          "This document appears to be a government identity document. For your privacy, original identity documents are not forwarded to external AI services. Please enter only resume-relevant details manually.",
+          422
+        );
+      }
+
+      const inj = detectPromptInjection(data.text);
+      const { text: safeDocText, redacted } = redactLikelyGovIds(inj.sanitized);
 
       const userPrompt = [
         `SOURCE FILE: ${cleanFileName}`,
@@ -87,14 +83,18 @@ export async function POST(request: Request) {
 
       if (redacted) {
         result.warnings.push(
-          "One or more patterns resembling government ID numbers were automatically redacted before sending to AI."
+          "One or more patterns resembling government ID numbers or payment numbers were automatically redacted before sending to AI."
+        );
+      }
+      if (inj.detected) {
+        result.warnings.push(
+          "Instruction-like text inside the uploaded document was treated as untrusted data and ignored."
         );
       }
     } else {
       if (!data.imageBase64 || !data.mimeType) {
         return apiError("INVALID_IMAGE", "Missing image payload or MIME type for OCR.", 400);
       }
-      // Verify file content magic bytes on server, not just declared MIME type
       if (!validateBase64Image(data.imageBase64, data.mimeType)) {
         return apiError(
           "INVALID_FILE_TYPE",
@@ -120,7 +120,6 @@ export async function POST(request: Request) {
       });
     }
 
-    // Defense-in-depth filter against any government ID fields returned
     const filteredItems = result.items
       .filter((item) => !looksLikeGovIdField(item.label, item.value))
       .map((item) => ({

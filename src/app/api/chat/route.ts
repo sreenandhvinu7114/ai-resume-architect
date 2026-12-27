@@ -1,4 +1,3 @@
-import { getAIProvider } from "@/lib/ai";
 import { CHAT_SYSTEM_PROMPT } from "@/lib/ai/prompts";
 import { AIProviderError } from "@/lib/ai/provider";
 import {
@@ -6,36 +5,22 @@ import {
   ChatRequestSchema,
   MAX_REQUEST_BYTES,
 } from "@/lib/schemas/api";
-import { apiError, getClientIp } from "@/lib/security/headers";
-import { checkRateLimit } from "@/lib/security/rate-limit";
-import { redactLikelyGovIds, stripControlChars } from "@/lib/security/sanitize";
+import { guardAIRequest } from "@/lib/security/api-guard";
+import { apiError } from "@/lib/security/headers";
+import {
+  detectPromptInjection,
+  redactLikelyGovIds,
+  safeLog,
+  stripControlChars,
+} from "@/lib/security/sanitize";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 45;
 
 export async function POST(request: Request) {
-  const contentLength = Number(request.headers.get("content-length") ?? "0");
-  if (contentLength > MAX_REQUEST_BYTES) {
-    return apiError("PAYLOAD_TOO_LARGE", "Request body exceeds the 3.8 MB limit.", 413);
-  }
-
-  const rl = checkRateLimit(`chat:${getClientIp(request)}`);
-  if (!rl.allowed) {
-    return apiError(
-      "RATE_LIMITED",
-      `Too many requests. Please retry in ${rl.retryAfterSec}s.`,
-      429
-    );
-  }
-
-  const provider = getAIProvider();
-  if (!provider.isConfigured) {
-    return apiError(
-      "MISSING_KEY",
-      "AI provider API key is not configured on the server.",
-      503
-    );
-  }
+  const guard = await guardAIRequest(request, { route: "chat" });
+  if (!guard.ok) return guard.response;
+  const { provider } = guard;
 
   let body: unknown;
   try {
@@ -54,7 +39,11 @@ export async function POST(request: Request) {
   }
 
   const { userMessage, history, resumeSummary, action } = parsed.data;
-  const cleanUserMsg = redactLikelyGovIds(stripControlChars(userMessage)).text;
+  const inj = detectPromptInjection(userMessage);
+  const cleanUserMsg = redactLikelyGovIds(inj.sanitized).text;
+  if (inj.detected) {
+    safeLog("warn", "prompt_injection_pattern_detected", { route: "chat" });
+  }
 
   const historyText = history
     .slice(-10)
@@ -80,7 +69,6 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join("\n\n");
 
-  // Stream response using Server-Sent Events (status -> reply text chunks -> final structured payload)
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
@@ -100,7 +88,6 @@ export async function POST(request: Request) {
           maxOutputTokens: 2048,
         });
 
-        // Stream the reply in small natural chunks for responsive UX
         const words = result.reply.split(/(\s+)/);
         const chunkSize = 6;
         for (let i = 0; i < words.length; i += chunkSize) {

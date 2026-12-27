@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, Loader2, Sparkles } from "lucide-react";
 import { useResumeStore } from "@/store/useResumeStore";
+import { aiFetch } from "@/store/useSessionStore";
 import { resumeToPlainText } from "@/lib/resume/defaults";
 import { createId, createTrackedText } from "@/lib/resume/defaults";
 import type { CareerAIResponse, CareerAction } from "@/lib/schemas/api";
@@ -40,7 +41,7 @@ export function CareerAssistantModal({
     setResult(null);
 
     try {
-      const res = await fetch("/api/career", {
+      const res = await aiFetch("/api/career", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

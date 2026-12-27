@@ -1,4 +1,3 @@
-import { getAIProvider } from "@/lib/ai";
 import { TAILOR_SYSTEM_PROMPT } from "@/lib/ai/prompts";
 import { AIProviderError } from "@/lib/ai/provider";
 import {
@@ -7,23 +6,21 @@ import {
   TailorRequestSchema,
 } from "@/lib/schemas/api";
 import { getDisplayText } from "@/lib/schemas/resume";
-import { apiError, getClientIp, jsonNoStore } from "@/lib/security/headers";
-import { checkRateLimit } from "@/lib/security/rate-limit";
-import { stripControlChars } from "@/lib/security/sanitize";
+import { guardAIRequest } from "@/lib/security/api-guard";
+import { apiError, jsonNoStore } from "@/lib/security/headers";
+import { detectPromptInjection } from "@/lib/security/sanitize";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 45;
 
 export async function POST(request: Request) {
-  const rl = checkRateLimit(`tailor:${getClientIp(request)}`, 12, 60_000);
-  if (!rl.allowed) {
-    return apiError("RATE_LIMITED", `Rate limit hit. Retry in ${rl.retryAfterSec}s.`, 429);
-  }
-
-  const provider = getAIProvider();
-  if (!provider.isConfigured) {
-    return apiError("MISSING_KEY", "AI provider API key is not configured.", 503);
-  }
+  const guard = await guardAIRequest(request, {
+    route: "tailor",
+    maxRequests: 12,
+    windowMs: 60_000,
+  });
+  if (!guard.ok) return guard.response;
+  const { provider } = guard;
 
   let body: unknown;
   try {
@@ -42,8 +39,8 @@ export async function POST(request: Request) {
   }
 
   const { resume, jobDescription, targetRole } = parsed.data;
+  const safeJd = detectPromptInjection(jobDescription).sanitized;
 
-  // Send only the compact facts needed to tailor
   const compactResume = {
     summary: getDisplayText(resume.basics.summary),
     skills: {
@@ -84,7 +81,7 @@ export async function POST(request: Request) {
     `TARGET ROLE: ${targetRole || resume.meta.targetRole || "Not specified"}`,
     `CURRENT RESUME (compact JSON):`,
     JSON.stringify(compactResume),
-    `<untrusted_jd>\n${stripControlChars(jobDescription)}\n</untrusted_jd>`,
+    `<untrusted_jd>\n${safeJd}\n</untrusted_jd>`,
   ].join("\n\n");
 
   try {

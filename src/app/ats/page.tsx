@@ -11,6 +11,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { useResumeStore } from "@/store/useResumeStore";
+import { aiFetch, useSessionStore } from "@/store/useSessionStore";
 import { analyzeResumeAts } from "@/lib/ats/scorer";
 import { createId, createTrackedText, resumeToPlainText } from "@/lib/resume/defaults";
 import type { AtsInsightsAIResponse, TailorAIResponse } from "@/lib/schemas/api";
@@ -41,7 +42,7 @@ export default function AtsPage() {
   const jd = activeVersion.jobDescription;
 
   const requireConsent = (cb: () => void) => {
-    if (aiConsent === "accepted") {
+    if (aiConsent === "accepted" && useSessionStore.getState().hasValidConsentToken()) {
       cb();
       return;
     }
@@ -62,7 +63,7 @@ export default function AtsPage() {
     setBusy("insights");
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/ats-insights", {
+      const res = await aiFetch("/api/ats-insights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -93,7 +94,7 @@ export default function AtsPage() {
     setBusy("tailor");
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/tailor", {
+      const res = await aiFetch("/api/tailor", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

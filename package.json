@@ -1,7 +1,7 @@
 {
   "name": "ai-resume-architect",
-  "version": "1.0.0",
-  "description": "Private, truthful, ATS-friendly AI resume builder",
+  "version": "2.0.0",
+  "description": "AI Resume Architect 2.0 — Private, evidence-based, ATS-friendly AI career intelligence platform",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -13,7 +13,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@google/genai": "^3.12.0",

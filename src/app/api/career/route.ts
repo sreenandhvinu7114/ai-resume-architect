@@ -1,4 +1,3 @@
-import { getAIProvider } from "@/lib/ai";
 import { CAREER_SYSTEM_PROMPT } from "@/lib/ai/prompts";
 import { AIProviderError } from "@/lib/ai/provider";
 import {
@@ -6,23 +5,21 @@ import {
   CareerRequestSchema,
   MAX_REQUEST_BYTES,
 } from "@/lib/schemas/api";
-import { apiError, getClientIp, jsonNoStore } from "@/lib/security/headers";
-import { checkRateLimit } from "@/lib/security/rate-limit";
-import { redactLikelyGovIds, stripControlChars } from "@/lib/security/sanitize";
+import { guardAIRequest } from "@/lib/security/api-guard";
+import { apiError, jsonNoStore } from "@/lib/security/headers";
+import { detectPromptInjection, redactLikelyGovIds } from "@/lib/security/sanitize";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 40;
 
 export async function POST(request: Request) {
-  const rl = checkRateLimit(`career:${getClientIp(request)}`, 20, 60_000);
-  if (!rl.allowed) {
-    return apiError("RATE_LIMITED", `Rate limit hit. Retry in ${rl.retryAfterSec}s.`, 429);
-  }
-
-  const provider = getAIProvider();
-  if (!provider.isConfigured) {
-    return apiError("MISSING_KEY", "AI provider API key is not configured.", 503);
-  }
+  const guard = await guardAIRequest(request, {
+    route: "career",
+    maxRequests: 20,
+    windowMs: 60_000,
+  });
+  if (!guard.ok) return guard.response;
+  const { provider } = guard;
 
   let body: unknown;
   try {
@@ -41,14 +38,15 @@ export async function POST(request: Request) {
   }
 
   const { action, resumeText, targetRole, experienceLevel, jobDescription } = parsed.data;
+  const safeResume = redactLikelyGovIds(detectPromptInjection(resumeText).sanitized).text;
+  const safeJd = jobDescription ? detectPromptInjection(jobDescription).sanitized : "";
+
   const userPrompt = [
     `REQUESTED ACTION: ${action}`,
     `TARGET ROLE: ${targetRole || "Not specified"}`,
     `EXPERIENCE LEVEL: ${experienceLevel || "Not specified"}`,
-    `<untrusted_resume>\n${redactLikelyGovIds(stripControlChars(resumeText)).text}\n</untrusted_resume>`,
-    jobDescription
-      ? `<untrusted_jd>\n${stripControlChars(jobDescription)}\n</untrusted_jd>`
-      : "",
+    `<untrusted_resume>\n${safeResume}\n</untrusted_resume>`,
+    safeJd ? `<untrusted_jd>\n${safeJd}\n</untrusted_jd>` : "",
   ]
     .filter(Boolean)
     .join("\n\n");

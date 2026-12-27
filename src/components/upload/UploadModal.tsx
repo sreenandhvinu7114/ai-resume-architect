@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useResumeStore } from "@/store/useResumeStore";
+import { aiFetch } from "@/store/useSessionStore";
 import { validateUploadBytes } from "@/lib/security/file-validate";
 import { decorateExtractedItems } from "@/lib/resume/apply-updates";
 import type { PreparedImage } from "@/lib/extraction/image-prep";
@@ -55,7 +56,7 @@ export function UploadModal({
     setBusyText("Extracting structured resume facts…");
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/extract", {
+      const res = await aiFetch("/api/extract", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileName, mode: "text", text: text.slice(0, 58_000) }),
@@ -105,7 +106,7 @@ export function UploadModal({
       for (let i = 0; i < job.images.length; i++) {
         const img = job.images[i]!;
         setBusyText(`Running OCR on page ${i + 1} of ${job.images.length}…`);
-        const res = await fetch("/api/extract", {
+        const res = await aiFetch("/api/extract", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

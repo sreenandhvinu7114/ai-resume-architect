@@ -6,6 +6,11 @@ import { useState } from "react";
 import { getDisplayText, type Resume, type SectionKey } from "@/lib/schemas/resume";
 import { getTemplateConfig } from "@/lib/templates/config";
 import { sanitizeUrl } from "@/lib/security/sanitize";
+import {
+  RESUME_LANGUAGES,
+  getResumeLanguagePack,
+  type SupportedResumeLanguage,
+} from "@/lib/i18n/languages";
 import { en } from "@/i18n/en";
 import { Badge, cn } from "@/components/ui/primitives";
 
@@ -83,6 +88,8 @@ export function ResumePreview({
   showMetaBar?: boolean;
 }) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [resumeLang, setResumeLang] = useState<SupportedResumeLanguage>("en");
+  const langPack = getResumeLanguagePack(resumeLang);
   const tpl = getTemplateConfig(resume.meta.templateId);
   const accent = resume.meta.accentColorOverride || tpl.accentColor;
 
@@ -193,12 +200,13 @@ export function ResumePreview({
   );
 
   const renderSection = (key: SectionKey) => {
+    const label = langPack.sections[key];
     if (key === "summary") {
       const text = getDisplayText(b.summary).trim();
       if (!text) return null;
       return (
         <section key={key} className="mb-3.5">
-          {headingEl(key, en.sections.summary)}
+          {headingEl(key, label)}
           <p className="leading-relaxed text-zinc-800 whitespace-pre-line">{text}</p>
         </section>
       );
@@ -209,7 +217,7 @@ export function ResumePreview({
       if (!items.length) return null;
       return (
         <section key={key} className="mb-3.5">
-          {headingEl(key, en.sections.education)}
+          {headingEl(key, label)}
           <div className="space-y-2">
             {items.map((e) => (
               <div key={e.id}>
@@ -468,6 +476,18 @@ export function ResumePreview({
               </Badge>
             )}
             <Badge tone="neutral">{resume.meta.pageTarget} page target</Badge>
+            <select
+              aria-label="Resume heading language"
+              value={resumeLang}
+              onChange={(e) => setResumeLang(e.target.value as SupportedResumeLanguage)}
+              className="min-h-7 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-xs"
+            >
+              {RESUME_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.nativeLabel} ({l.label})
+                </option>
+              ))}
+            </select>
           </div>
 
           {overflows && (
@@ -480,6 +500,8 @@ export function ResumePreview({
       )}
 
       <article
+        dir={langPack.dir}
+        lang={langPack.code}
         className={cn(
           "print-only-sheet mx-auto w-full max-w-[794px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white text-zinc-900 shadow-sm",
           fontClass,

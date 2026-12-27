@@ -4,7 +4,7 @@ import path from "path";
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["tests/unit/**/*.test.ts", "tests/unit/**/*.test.tsx"],
+    include: ["tests/{unit,integration,privacy,security}/**/*.test.ts", "tests/{unit,integration,privacy,security}/**/*.test.tsx"],
     globals: true,
   },
   resolve: {

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { AlertCircle, Eye, MessageSquare, Paperclip } from "lucide-react";
 import { useResumeStore } from "@/store/useResumeStore";
+import { useSessionStore } from "@/store/useSessionStore";
 import { canExportResume } from "@/lib/resume/defaults";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ResumePreview } from "@/components/resume/ResumePreview";
@@ -26,7 +27,7 @@ export default function WorkspacePage() {
   const pendingActionRef = useRef<(() => void) | null>(null);
 
   const requireConsent = (callback: () => void) => {
-    if (aiConsent === "accepted") {
+    if (aiConsent === "accepted" && useSessionStore.getState().hasValidConsentToken()) {
       callback();
       return;
     }
