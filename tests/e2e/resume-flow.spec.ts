@@ -49,7 +49,7 @@ test.describe("AI Resume Architect E2E", () => {
     await expect(page.getByText("Asha Fictional").first()).toBeVisible();
 
     // Run deterministic ATS check
-    await page.getByRole("link", { name: "ATS Check" }).first().click();
+    await page.getByRole("link", { name: /^ATS$/i }).first().click();
     await expect(page).toHaveURL(/\/ats/);
     await page.getByRole("button", { name: "Analyze Resume" }).click();
     await expect(page.getByText("Estimated Score")).toBeVisible();
@@ -66,7 +66,7 @@ test.describe("AI Resume Architect E2E", () => {
     expect(storageCheck.cookies).not.toContain("Asha");
 
     // Verify PDF & DOCX exports trigger real non-empty downloads
-    await page.getByRole("link", { name: "Workspace" }).first().click();
+    await page.getByRole("link", { name: /^Studio$/i }).first().click();
     await page.getByRole("button", { name: "Export" }).click();
 
     const pdfPromise = page.waitForEvent("download");
@@ -95,7 +95,7 @@ test.describe("AI Resume Architect E2E", () => {
   test("no horizontal overflow across all target viewport widths", async ({ page }) => {
     for (const vp of VIEWPORTS) {
       await page.setViewportSize(vp);
-      for (const route of ["/", "/workspace", "/editor", "/templates", "/ats", "/dashboard", "/settings"]) {
+      for (const route of ["/", "/workspace", "/editor", "/templates", "/ats", "/applications", "/career", "/interviews", "/portfolio", "/dashboard", "/settings"]) {
         await page.goto(route);
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
